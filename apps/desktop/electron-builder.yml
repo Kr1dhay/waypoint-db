@@ -69,14 +69,20 @@ mac:
   # APPLE_TEAM_ID are set (CI secrets). Local builds stay unsigned.
   notarize: false
 
+# No ${version} in any of these three: the website links to a fixed
+# filename under the "latest" release alias (e.g.
+# github.com/<repo>/releases/latest/download/Waypoint-arm64.dmg), which only
+# keeps working release after release if the filename never changes. The zip
+# target (mac auto-update feed, not a human download link) keeps
+# electron-builder's own default naming.
 dmg:
-  artifactName: ${productName}-${version}-${arch}.${ext}
+  artifactName: ${productName}-${arch}.${ext}
 
 win:
   target:
     - target: nsis
       arch: [x64]
-  artifactName: ${productName}-Setup-${version}.${ext}
+  artifactName: ${productName}-Setup.${ext}
 
 nsis:
   oneClick: false
@@ -90,6 +96,6 @@ linux:
   target:
     - AppImage
     - deb
-  artifactName: ${productName}-${version}-${arch}.${ext}
+  artifactName: ${productName}-${arch}.${ext}
 
 publish: null
