@@ -1,0 +1,47 @@
+name: CI
+
+# The quality gates from CLAUDE.md: prompts:check, typecheck, lint, test.
+# Pull requests run only this — no packaging. Pushes to main reach it through
+# release.yml, which calls this workflow (workflow_call) and only builds
+# installers once it passes.
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A new push to the same PR supersedes the run still in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Version comes from package.json's "packageManager" field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # content.generated.ts must match the prompt .md files it's built from.
+      - name: Prompts up to date
+        run: pnpm prompts:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test

@@ -13,6 +13,7 @@ import { initAppSettingsFromDisk } from './appSettings';
 import { stopKernelGateway } from './notebook/kernelGateway';
 import { reportMainError } from './errors';
 import { installAppMenu } from './menu';
+import { APP_ORIGIN, handleAppScheme, registerAppScheme } from './appProtocol';
 // Copied into out/main/chunks at build time, so it resolves in dev and inside
 // the packaged asar alike. Packaged builds get their real icon from
 // electron-builder (build/icon.png -> .icns/.ico); this covers `pnpm dev`
@@ -32,6 +33,10 @@ export const APP_ID = 'com.waypoint.desktop'; // must match appId in electron-bu
 // "ai-database" for the same reason.
 app.setPath('userData', join(app.getPath('appData'), 'ai-database'));
 app.setName('Waypoint');
+
+// The renderer is served from app://waypoint/ (see appProtocol.ts). Schemes
+// must be registered as privileged before the app is ready.
+registerAppScheme();
 
 // Last-resort logging for failures nothing else caught. Local only: this app
 // sends no telemetry anywhere.
@@ -90,6 +95,19 @@ function createWindow(): void {
 
   mainWindow.on('ready-to-show', () => mainWindow.show());
 
+  // A renderer that fails to load or crashes otherwise leaves only a blank
+  // window, and packaged builds have no devtools. Log why to stderr (local
+  // only), so `Waypoint.app/Contents/MacOS/Waypoint` in a terminal shows it.
+  const wc = mainWindow.webContents;
+  wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    if (isMainFrame) console.error(`[renderer] failed to load ${url}: ${description} (${code})`);
+  });
+  wc.on('render-process-gone', (_e, details) => console.error('[renderer] process gone:', details.reason));
+  wc.on('preload-error', (_e, preloadPath, error) => console.error(`[renderer] preload ${preloadPath} threw:`, error));
+  wc.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+    if (level === 'error') console.error(`[renderer] ${message} (${sourceId}:${lineNumber})`);
+  });
+
   // Keep window chrome in step with the renderer's theme (see app:setTheme).
   nativeTheme.on('updated', () => {
     if (mainWindow.isDestroyed()) return;
@@ -122,12 +140,16 @@ function createWindow(): void {
   if (devUrl) {
     void mainWindow.loadURL(devUrl);
   } else {
-    void mainWindow.loadFile(dirFromMeta('../renderer/index.html'));
+    // Not loadFile(): file:// can't read inside app.asar with the
+    // grantFileProtocolExtraPrivileges fuse off.
+    void mainWindow.loadURL(`${APP_ORIGIN}/index.html`);
   }
 }
 
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId(APP_ID);
+
+  handleAppScheme(dirFromMeta('../renderer'));
 
   // An unpackaged run is the stock Electron.app bundle, so the Dock would show
   // the Electron logo without this.
