@@ -1,17 +1,25 @@
-name: Release build
+name: Release
 
-# Release targets: Apple Silicon macOS (dmg + zip), Windows (NSIS), and Linux
-# (AppImage + deb — electron-builder.yml's `linux:` block already builds
-# these; this just wires that target into CI).
+# Builds installers and publishes them as a GitHub Release.
 #
-# - Push to main: runs the CI checks (ci.yml), then builds installers for all
-#   three and uploads them as workflow artifacts (Actions tab → the run →
-#   Artifacts). Nothing is published.
-# - Push a `v*` tag: same, plus attaches them to a *draft* GitHub Release,
-#   which a maintainer reviews and publishes by hand.
-# - Manual run (workflow_dispatch): same as a push to main.
+# How to cut a release:
+#   1. Bump "version" in apps/desktop/package.json in a PR and merge it.
+#   2. Actions → Release → Run workflow (branch: main).
+#   The release is tagged v<version> at the commit you ran it on.
 #
-# Pull requests don't run this; they only get ci.yml's checks.
+# Guard rails:
+#   - Manual only (workflow_dispatch). No push, tag or schedule triggers.
+#   - Only runs from main. Picking any other branch in the "Run workflow"
+#     menu fails the `guard` job before anything builds.
+#   - Only a person can start it: runs started by a bot/GitHub App token are
+#     rejected. (Someone using their own personal token through the API still
+#     counts as that person.)
+#   - Refuses to run if tag v<version> already exists, so a forgotten version
+#     bump can't overwrite or duplicate a release.
+#   - Re-runs the CI checks (ci.yml) on that exact commit before building.
+#
+# Targets: Apple Silicon macOS (dmg + zip), Windows x64 (NSIS), Linux x64
+# (AppImage + deb), from electron-builder.yml.
 #
 # There is no code-signing certificate yet. macOS builds are ad-hoc signed
 # (electron-builder.yml's `mac.identity: '-'`, required for the fused
@@ -19,31 +27,67 @@ name: Release build
 # Linux builds are unsigned. Gatekeeper and SmartScreen will both warn — see
 # the README's install notes.
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark as a pre-release (not shown as "Latest")
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# A build already running on main always finishes; if several more merges
-# land meanwhile, only the newest waits (GitHub keeps one pending run per
-# group), so main's latest commit always gets installers. Tags have their own
-# group and never wait behind a main build.
+# One release at a time; never cancel one half-way through.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  # Don't spend three OS runners packaging a commit that fails the checks.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Must be started by a person, on main
+        env:
+          REF: ${{ github.ref }}
+          SENDER_TYPE: ${{ github.event.sender.type }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Releases can only be run from main (this run is on $REF)."
+            exit 1
+          fi
+          if [ "$SENDER_TYPE" != "User" ]; then
+            echo "::error::Releases must be started by a person; $ACTOR is a $SENDER_TYPE."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Read version and check the tag is unused
+        id: version
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists. Bump \"version\" in apps/desktop/package.json first."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag from ${GITHUB_SHA::7}"
+
   checks:
+    needs: guard
     uses: ./.github/workflows/ci.yml
 
   build:
-    needs: checks
+    needs: [guard, checks]
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           # macos-latest runners are Apple Silicon, matching the arm64-only
@@ -64,6 +108,7 @@ jobs:
               apps/desktop/dist/*.deb
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
 
     # electron-builder auto-detects a signing identity from the local
     # keychain/cert store if one happens to be present. None of these runners
@@ -94,30 +139,87 @@ jobs:
           name: waypoint-${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_glob }}
           if-no-files-found: error
+          retention-days: 7
 
-  # One job creates the release from every platform's artifacts. Letting each
-  # matrix job publish on its own races and can create duplicate drafts.
+  # One job publishes every platform's files. Letting each matrix job publish
+  # on its own races and can create duplicate releases.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [guard, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.guard.outputs.tag }}
+      VERSION: ${{ needs.guard.outputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Create draft release
-        uses: softprops/action-gh-release@v2.6.2
-        with:
-          draft: true
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            artifacts/*.dmg
-            artifacts/*.zip
-            artifacts/*.exe
-            artifacts/*.AppImage
-            artifacts/*.deb
+      - name: Checksums
+        working-directory: artifacts
+        run: |
+          shopt -s nullglob
+          files=(*.dmg *.zip *.exe *.AppImage *.deb)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::No installers found."; exit 1; }
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # Created as a draft first so a half-uploaded release is never public,
+      # then published (which creates the tag at this commit) once every file
+      # is attached.
+      - name: Create draft release with installers
+        run: |
+          shopt -s nullglob
+          gh release create "$TAG" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "Waypoint $VERSION" \
+            --generate-notes \
+            artifacts/*.dmg artifacts/*.zip artifacts/*.exe \
+            artifacts/*.AppImage artifacts/*.deb artifacts/SHA256SUMS.txt
+
+      - name: Add download links and publish
+        run: |
+          base="https://github.com/$GH_REPO/releases/download/$TAG"
+          {
+            echo "## Downloads"
+            echo
+            echo "| Platform | File |"
+            echo "| --- | --- |"
+            for f in artifacts/*; do
+              name=$(basename "$f")
+              case "$name" in
+                *.dmg)       platform="macOS (Apple Silicon) — installer" ;;
+                *.zip)       platform="macOS (Apple Silicon) — zip" ;;
+                *.exe)       platform="Windows (x64) — installer" ;;
+                *.AppImage)  platform="Linux (x64) — AppImage" ;;
+                *.deb)       platform="Linux (x64) — Debian/Ubuntu" ;;
+                SHA256SUMS*) platform="SHA-256 checksums" ;;
+                *)           continue ;;
+              esac
+              echo "| $platform | [\`$name\`]($base/$name) |"
+            done
+            echo
+            echo "Builds aren't signed with a paid certificate yet, so macOS and Windows will warn on first launch — see the [install notes](https://github.com/$GH_REPO#install)."
+            echo
+            gh release view "$TAG" --json body --jq .body
+          } > notes.md
+
+          gh release edit "$TAG" \
+            --notes-file notes.md \
+            --draft=false \
+            --prerelease="$PRERELEASE"
+
+          url=$(gh release view "$TAG" --json url --jq .url)
+          echo "Published $url"
+          {
+            echo "### Released [$TAG]($url)"
+            echo
+            sed -n '/^| Platform/,/^$/p' notes.md
+          } >> "$GITHUB_STEP_SUMMARY"

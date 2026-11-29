@@ -1,24 +1,32 @@
 name: CI
 
 # The quality gates from CLAUDE.md: prompts:check, typecheck, lint, test.
-# Pull requests run only this — no packaging. Pushes to main reach it through
-# release.yml, which calls this workflow (workflow_call) and only builds
-# installers once it passes.
+# Nothing is built or packaged here.
+#
+# - Every pull request into main runs this. Make the `checks` job a required
+#   status check in main's branch rules so a PR can't merge while it's red.
+# - release.yml calls it (workflow_call) before building installers, so a
+#   release can't be cut from a commit that fails the same gates.
 on:
   pull_request:
+    branches: [main]
   workflow_call:
 
 permissions:
   contents: read
 
-# A new push to the same PR supersedes the run still in progress.
+# A new push to the same PR supersedes the run still in progress. When called
+# from release.yml, github.workflow is the caller's name, so this never
+# collides with (or cancels) a PR run.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
+    name: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
