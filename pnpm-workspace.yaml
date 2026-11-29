@@ -29,6 +29,12 @@ onlyBuiltDependencies:
 # 13.x is what makes `pnpm install` succeed.
 overrides:
   node-gyp: ^13.0.1
+  # ssh2 (the SSH tunnel) lists cpu-features as optional and wraps its require
+  # in try/catch; it only nudges cipher ordering. Its install script never runs
+  # here (not in onlyBuiltDependencies), so electron-builder's npmRebuild then
+  # failed on it during `pnpm package` (missing buildcheck.gypi). Removing it
+  # keeps better-sqlite3 the only native compile.
+  cpu-features: '-'
 
 # `pnpm create next-app` scaffolds its own (nested, and therefore inert)
 # pnpm-workspace.yaml with exactly this key — sharp and unrs-resolver both
