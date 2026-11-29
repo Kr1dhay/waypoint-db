@@ -126,9 +126,8 @@ architecture in detail.
 
 ## Contributing
 
-Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md), and
-please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security
-issues privately as described in [`SECURITY.md`](SECURITY.md).
+Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md), which
+also explains how to report security issues privately.
 
 ## License
 
