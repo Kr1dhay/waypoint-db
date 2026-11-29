@@ -1,6 +1,6 @@
 {
   "name": "ai-database",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Waypoint: an AI-assisted desktop database client. Bring your own AI key; no backend, no telemetry.",
   "homepage": "https://github.com/Kr1dhay/ai-database",
   "repository": {
