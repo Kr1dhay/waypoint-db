@@ -22,8 +22,16 @@ asarUnpack:
   - '**/node_modules/oracledb/**'
   - '**/node_modules/snowflake-sdk/**'
 
-# Rebuild native modules (better-sqlite3) against Electron's Node ABI.
-npmRebuild: true
+# electron-builder's own automatic rebuild (@electron/rebuild) walks every
+# native addon it finds anywhere in node_modules, including optional,
+# never-built-by-pnpm ones like cpu-features (pulled in by ssh2, not in
+# pnpm-workspace.yaml's onlyBuiltDependencies) — whose own binding.gyp isn't
+# compatible with the pinned node-gyp override and fails the whole package
+# step on every OS. Disabled in favor of the "rebuild-native" script (run by
+# "package" in package.json), which rebuilds only better-sqlite3 — the one
+# native module this app actually ships and needs rebuilt against Electron's
+# ABI. nodejs-polars/oracledb/snowflake-sdk ship prebuilt binaries already.
+npmRebuild: false
 
 # Hardening: the packaged app can't be repurposed as a generic Node runtime,
 # can't take NODE_OPTIONS / --inspect injection, and only loads its own

@@ -1,0 +1,104 @@
+name: Release build
+
+# Release targets: Apple Silicon macOS (dmg + zip), Windows (NSIS), and Linux
+# (AppImage + deb — electron-builder.yml's `linux:` block already builds
+# these; this just wires that target into CI). Pushing a `v*` tag builds
+# installers for all three and attaches them to a *draft* GitHub Release,
+# which a maintainer reviews and publishes by hand. Manual runs
+# (workflow_dispatch) build the same installers as workflow artifacts only,
+# without touching Releases.
+#
+# There is no code-signing certificate yet. macOS builds are ad-hoc signed
+# (electron-builder.yml's `mac.identity: '-'`, required for the fused
+# Electron binary to launch on Apple Silicon) and not notarized; Windows and
+# Linux builds are unsigned. Gatekeeper and SmartScreen will both warn — see
+# the README's install notes.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-latest runners are Apple Silicon, matching the arm64-only
+          # mac target in electron-builder.yml.
+          - os: macos-latest
+            artifact_name: mac
+            artifact_glob: |
+              apps/desktop/dist/*.dmg
+              apps/desktop/dist/*.zip
+          - os: windows-latest
+            artifact_name: windows
+            artifact_glob: |
+              apps/desktop/dist/*.exe
+          - os: ubuntu-latest
+            artifact_name: linux
+            artifact_glob: |
+              apps/desktop/dist/*.AppImage
+              apps/desktop/dist/*.deb
+
+    runs-on: ${{ matrix.os }}
+
+    # electron-builder auto-detects a signing identity from the local
+    # keychain/cert store if one happens to be present. None of these runners
+    # have one, but this makes that explicit instead of relying on absence.
+    # The yml's `identity: '-'` still produces the ad-hoc macOS signature.
+    # Flip this off once real certificates are added as secrets.
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and package
+        run: pnpm --filter ai-database package
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waypoint-${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_glob }}
+          if-no-files-found: error
+
+  # One job creates the release from every platform's artifacts. Letting each
+  # matrix job publish on its own races and can create duplicate drafts.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create draft release
+        uses: softprops/action-gh-release@v2.6.2
+        with:
+          draft: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/*.dmg
+            artifacts/*.zip
+            artifacts/*.exe
+            artifacts/*.AppImage
+            artifacts/*.deb

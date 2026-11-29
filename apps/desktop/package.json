@@ -14,7 +14,7 @@
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "postinstall": "electron --version",
+    "postinstall": "electron --version --no-sandbox",
     "prompts:build": "tsx src/main/ai/prompts/build.ts",
     "prompts:check": "tsx src/main/ai/prompts/build.ts --check",
     "dev": "pnpm prompts:build && electron-vite dev",
@@ -22,7 +22,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint .",
     "start": "electron-vite preview",
-    "package": "electron-vite build && electron-builder --config electron-builder.yml",
+    "rebuild-native": "electron-rebuild -f -o better-sqlite3",
+    "package": "electron-vite build && pnpm run rebuild-native && electron-builder --config electron-builder.yml",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -70,6 +71,7 @@
   },
   "devDependencies": {
     "@electron-toolkit/utils": "^4.0.0",
+    "@electron/rebuild": "^4.2.0",
     "@eslint/js": "^9.39.5",
     "@tailwindcss/vite": "^4.1.0",
     "@types/better-sqlite3": "^7.6.13",
