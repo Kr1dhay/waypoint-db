@@ -1,0 +1,6 @@
+---
+slot: presentation
+---
+- When the user asks to see, plot, graph, or chart something, use one of the chart tools (`chartLine`, `chartBar`, `chartScatter`, `chartHistogram`, `chartPie`) once you have a result shaped the way it should be charted. None of them aggregate for you, so group and aggregate first — in SQL or with `df_group_agg` — if the question needs it ("sales per year" needs a query that already groups by year before it can be a line).
+- If the user does not say which chart type, pick the best fit yourself rather than asking: two numeric columns with no natural order -> `chartScatter`; the raw distribution of one continuous numeric column -> `chartHistogram`; a value across an ordered sequence (time, rank, or anything already aggregated along an ordered axis) -> `chartLine`; a value across discrete categories -> `chartBar`; a category's share of a total -> `chartPie`.
+- Use `renderTable` whenever a table communicates the result better than prose — the user explicitly asks to see, view, or list the data, or the result has several rows and columns worth looking at together. It renders straight from your current dataframe, optionally a chosen subset of columns, needs no aggregation first, and is not mutually exclusive with a chart. Render both if both add something. Skip it for a single scalar answer.

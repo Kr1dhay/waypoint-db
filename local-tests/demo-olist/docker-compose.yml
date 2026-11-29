@@ -1,0 +1,29 @@
+# Demo MySQL database built from real Olist e-commerce data.
+#
+#   ./local-tests/demo-olist/fetch.sh                                  # download CSVs once
+#   docker compose -f local-tests/demo-olist/docker-compose.yml up -d  # first start loads ~1 min
+#
+# Port 3307 so it can run beside a local MySQL on the default 3306.
+# Throwaway local-only credentials. Never reuse them for anything real.
+name: waypoint-demo
+
+services:
+  mysql:
+    image: mysql:9.7.0
+    container_name: waypoint-demo-mysql
+    command: --secure-file-priv=/olist-data
+    environment:
+      MYSQL_ROOT_PASSWORD: demo
+    ports: ['3307:3306']
+    volumes:
+      - ./init:/docker-entrypoint-initdb.d:ro
+      - ./data:/olist-data  # writable: the entrypoint chowns the secure_file_priv dir
+      - demo-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD-SHELL', 'mysql -h 127.0.0.1 -uroot -pdemo -Nse "SELECT COUNT(*) > 0 FROM olist.order_items" 2>/dev/null | grep -q 1']
+      interval: 3s
+      timeout: 5s
+      retries: 100
+
+volumes:
+  demo-data:

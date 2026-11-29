@@ -1,0 +1,87 @@
+# Packaging config for Waypoint. `pnpm package` builds with electron-vite,
+# then runs electron-builder with this file.
+appId: com.waypoint.desktop
+productName: Waypoint
+copyright: Copyright © Waypoint contributors. Licensed under AGPL-3.0.
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - out/**
+  - package.json
+  - '!**/*.{map,md,ts,tsx}'
+  - '!**/{test,tests,__tests__,docs,examples}/**'
+
+# Native modules can't load from inside an asar archive.
+asarUnpack:
+  - '**/*.node'
+  - '**/node_modules/better-sqlite3/**'
+  - '**/node_modules/nodejs-polars*/**'
+  - '**/node_modules/oracledb/**'
+  - '**/node_modules/snowflake-sdk/**'
+
+# Rebuild native modules (better-sqlite3) against Electron's Node ABI.
+npmRebuild: true
+
+# Hardening: the packaged app can't be repurposed as a generic Node runtime,
+# can't take NODE_OPTIONS / --inspect injection, and only loads its own
+# integrity-checked asar.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    # Apple Silicon only (M1 and later). Intel Macs aren't a release target.
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  # Ad-hoc signature by default. Flipping the fuses above modifies the
+  # Electron binary, and Apple Silicon refuses to run a modified binary with
+  # no signature at all. Release builds with a Developer ID certificate
+  # override this: `-c.mac.identity=null` plus CSC_LINK / CSC_KEY_PASSWORD.
+  identity: '-'
+  extendInfo:
+    NSLocalNetworkUsageDescription: Waypoint connects to databases on your local network when you ask it to.
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Notarization runs only when APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD /
+  # APPLE_TEAM_ID are set (CI secrets). Local builds stay unsigned.
+  notarize: false
+
+dmg:
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: ${productName}-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  category: Development
+  maintainer: Waypoint contributors
+  synopsis: AI-assisted desktop database client
+  target:
+    - AppImage
+    - deb
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+publish: null

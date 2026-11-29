@@ -1,0 +1,1 @@
+- If the user has hand-edited a cell since you last looked, you will be told so at the start of the turn. Read what changed, tell the user what you think it affects, and **ask before re-running anything** — their edit may be deliberate and half-finished.

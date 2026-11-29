@@ -1,0 +1,61 @@
+packages:
+  - 'apps/*'
+
+# Must live at the workspace root — pnpm ignores this field in a member package.
+# Moved here out of the old root package.json's "pnpm" field, plus the native
+# build steps apps/web pulls in.
+onlyBuiltDependencies:
+  - electron
+  - electron-builder
+  - esbuild
+  - nodejs-polars
+  - '@tailwindcss/oxide'
+  # electron-vite depends on this directly (`pnpm dev` / `pnpm build`). Its
+  # only script picks a prebuilt platform binary from its own
+  # optionalDependencies — no compilation happens — but skipping it leaves
+  # @swc/core unable to find its native binding at runtime.
+  - '@swc/core'
+  # The SQLite driver (apps/desktop/src/main/db/drivers/sqlite.ts). Unlike the
+  # other database clients we ship — mysql2, pg and snowflake-sdk are all pure
+  # JS — this one is a native addon that has to compile, so skipping its build
+  # leaves it unloadable at runtime. See the `overrides` block below for the
+  # node-gyp version it compiles with.
+  - better-sqlite3
+
+# Same story as onlyBuiltDependencies: this was the old root package.json's
+# `pnpm.overrides` field, which no longer exists now that root is a bare
+# workspace manifest. better-sqlite3's own node-gyp dependency is too old to
+# build against the Node version in .nvmrc; pinning every transitive copy to
+# 13.x is what makes `pnpm install` succeed.
+overrides:
+  node-gyp: ^13.0.1
+
+# `pnpm create next-app` scaffolds its own (nested, and therefore inert)
+# pnpm-workspace.yaml with exactly this key — sharp and unrs-resolver both
+# have JS/WASM fallbacks, and the Next.js team's own default is to skip their
+# native compilation rather than have you approve it (package stays installed,
+# just unbuilt). Merged up here instead of left where pnpm would never
+# actually read it.
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
+
+# One version per dependency both apps genuinely share, referenced as
+# `catalog:` from each package.json. Without this the hoisted linker happily
+# resolves two different @types/react and you get JSX type errors in one app
+# but not the other. Reconciled from apps/desktop's original ranges against
+# whatever `pnpm create next-app` pinned:
+#   - react/react-dom: web pinned an exact 19.2.4, newer than desktop's
+#     ^19.1.0 floor and compatible with it — take the newer one, kept as a
+#     caret range to match this repo's convention rather than an exact pin.
+#   - @types/react(-dom), tailwindcss: desktop's existing ranges already
+#     satisfy web's broader ^19 / ^4.
+#   - typescript: desktop's ~5.8.3 is narrower than what web's bare ^5 could
+#     pull in — widened to ^5.8.3 rather than forcing Next backwards.
+catalog:
+  react: ^19.2.4
+  react-dom: ^19.2.4
+  '@types/react': ^19.1.8
+  '@types/react-dom': ^19.1.6
+  typescript: ^5.8.3
+  tailwindcss: ^4.1.0

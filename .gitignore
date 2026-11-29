@@ -1,0 +1,49 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+*.tsbuildinfo
+
+# Secrets. The desktop app no longer reads a .env (AI keys live in
+# Settings → AI, encrypted with safeStorage), but never commit one.
+.env
+.env.*
+
+# Electron build output
+out/
+release/
+dist-electron/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+project-plans/
+
+# Leftover Rust build tree from the pre-Electron-migration Tauri version
+src-tauri/
+
+
+# Next.js
+.next/
+next-env.d.ts
+.vercel
+
+# Olist demo dataset (CC BY-NC-SA) — download with local-tests/demo-olist/fetch.sh
+local-tests/demo-olist/data/

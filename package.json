@@ -1,0 +1,23 @@
+{
+  "name": "ai-database-monorepo",
+  "productName": "Waypoint",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.1",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter ai-database dev",
+    "dev:web": "pnpm --filter web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm --filter ai-database lint",
+    "prompts:build": "pnpm --filter ai-database prompts:build",
+    "prompts:check": "pnpm --filter ai-database prompts:check",
+    "package": "pnpm --filter ai-database package",
+    "test": "pnpm --filter ai-database test"
+  },
+  "license": "AGPL-3.0-only"
+}
