@@ -2,11 +2,16 @@ name: Release build
 
 # Release targets: Apple Silicon macOS (dmg + zip), Windows (NSIS), and Linux
 # (AppImage + deb — electron-builder.yml's `linux:` block already builds
-# these; this just wires that target into CI). Pushing a `v*` tag builds
-# installers for all three and attaches them to a *draft* GitHub Release,
-# which a maintainer reviews and publishes by hand. Manual runs
-# (workflow_dispatch) build the same installers as workflow artifacts only,
-# without touching Releases.
+# these; this just wires that target into CI).
+#
+# - Push to main: runs the CI checks (ci.yml), then builds installers for all
+#   three and uploads them as workflow artifacts (Actions tab → the run →
+#   Artifacts). Nothing is published.
+# - Push a `v*` tag: same, plus attaches them to a *draft* GitHub Release,
+#   which a maintainer reviews and publishes by hand.
+# - Manual run (workflow_dispatch): same as a push to main.
+#
+# Pull requests don't run this; they only get ci.yml's checks.
 #
 # There is no code-signing certificate yet. macOS builds are ad-hoc signed
 # (electron-builder.yml's `mac.identity: '-'`, required for the fused
@@ -15,14 +20,28 @@ name: Release build
 # the README's install notes.
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A build already running on main always finishes; if several more merges
+# land meanwhile, only the newest waits (GitHub keeps one pending run per
+# group), so main's latest commit always gets installers. Tags have their own
+# group and never wait behind a main build.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # Don't spend three OS runners packaging a commit that fails the checks.
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: checks
     strategy:
       fail-fast: false
       matrix:
